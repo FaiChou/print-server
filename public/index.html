@@ -4,7 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Web 打印服务</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
     <style>
         /* 为拖拽添加一个简单的过渡效果 */
         .drop-zone {
@@ -96,6 +98,22 @@
                 background: var(--scrollbar-track);
             }
         }
+
+        #main-stage {
+            align-items: safe center;
+        }
+
+        #preview-paper {
+            position: relative;
+            overflow: clip;
+            background-color: #ffffff;
+        }
+
+        #preview-canvas:not(.hidden),
+        #preview-image:not(.hidden),
+        #preview-iframe:not(.hidden) {
+            display: block;
+        }
     </style>
 </head>
 <body class="min-h-full bg-gray-50 flex flex-col p-4 sm:p-6">
@@ -126,38 +144,88 @@
         </fieldset>
     </header>
 
-    <main class="flex-1 flex items-center justify-center">
-    <div class="w-full max-w-lg mx-auto bg-white rounded-xl shadow-lg p-8 space-y-6">
-        <div class="text-center">
-            <h1 class="text-3xl font-bold text-gray-800">网络打印机</h1>
-            <p class="text-gray-500 mt-2">上传文件并发送到热敏打印机</p>
-        </div>
+    <main id="main-stage" class="flex-1 flex justify-center py-2">
+        <div id="workspace" class="w-full flex flex-col lg:flex-row items-center lg:items-stretch justify-center gap-6">
+            <section class="w-full max-w-lg shrink-0 bg-white rounded-xl shadow-lg p-8 space-y-6">
+                <div class="text-center">
+                    <h1 class="text-3xl font-bold text-gray-800">网络打印机</h1>
+                    <p class="text-gray-500 mt-2">上传文件并发送到热敏打印机</p>
+                </div>
 
-        <div id="drop-zone" class="drop-zone border-2 border-dashed border-gray-300 rounded-lg p-10 text-center cursor-pointer hover:border-blue-500">
-            <input type="file" id="file-input" class="hidden" accept=".pdf,.txt,.jpg,.jpeg,.png,.doc,.docx" multiple>
-            <div class="flex flex-col items-center">
-                <svg class="w-12 h-12 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0l-3 3m3-3l3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
-                </svg>                  
-                <p class="mt-4 text-sm text-gray-600">
-                    <span class="font-semibold text-blue-600">点击上传</span> 或拖拽文件到此处
-                </p>
-                <p class="text-xs text-gray-500 mt-1">支持批量上传多个文件，也可以直接在页面上粘贴文件 (Ctrl+V)</p>
-            </div>
-        </div>
+                <div id="drop-zone" class="drop-zone border-2 border-dashed border-gray-300 rounded-lg p-10 text-center cursor-pointer hover:border-blue-500">
+                    <input type="file" id="file-input" class="hidden" accept=".pdf,.txt,.jpg,.jpeg,.png,.doc,.docx" multiple>
+                    <div class="flex flex-col items-center">
+                        <svg class="w-12 h-12 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0l-3 3m3-3l3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
+                        </svg>
+                        <p class="mt-4 text-sm text-gray-600">
+                            <span class="font-semibold text-blue-600">点击上传</span> 或拖拽文件到此处
+                        </p>
+                        <p class="text-xs text-gray-500 mt-1">支持批量上传多个文件，也可以直接在页面上粘贴文件 (Ctrl+V)</p>
+                    </div>
+                </div>
 
-        <div id="file-list-container" class="hidden space-y-4">
-            <div class="bg-gray-50 p-4 rounded-md">
-                <p class="font-medium text-gray-700 mb-3">已上传文件 (<span id="file-count">0</span>):</p>
-                <div id="file-list" class="space-y-2 pr-1"></div>
-            </div>
-            <button id="print-button" disabled class="w-full bg-blue-600 text-white font-bold py-3 px-4 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:bg-gray-400 disabled:cursor-not-allowed hover:bg-blue-700 transition-colors">
-                按顺序打印所有文件
-            </button>
-        </div>
+                <div id="file-list-container" class="hidden space-y-4">
+                    <div class="bg-gray-50 p-4 rounded-md">
+                        <div class="flex items-center justify-between gap-2 mb-3">
+                            <p class="font-medium text-gray-700">已上传文件 (<span id="file-count">0</span>):</p>
+                            <button
+                                type="button"
+                                id="clear-list-button"
+                                class="text-xs font-medium text-gray-500 hover:text-red-600 disabled:text-gray-300 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            >
+                                清空列表
+                            </button>
+                        </div>
+                        <div id="file-list" class="space-y-2 pr-1"></div>
+                    </div>
+                    <button id="print-button" disabled class="w-full bg-blue-600 text-white text-sm font-bold py-2 px-4 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:bg-gray-400 disabled:cursor-not-allowed hover:bg-blue-700 transition-colors">
+                        按顺序打印所有文件
+                    </button>
+                </div>
 
-        <div id="status-message" role="status" aria-live="polite" class="text-center text-sm font-medium"></div>
-    </div>
+                <div id="status-message" role="status" aria-live="polite" class="text-center text-sm font-medium empty:hidden"></div>
+            </section>
+
+            <aside id="preview-panel" class="hidden w-full max-w-md shrink-0 bg-white rounded-xl shadow-lg p-6 flex flex-col gap-4" aria-label="打印预览">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0 flex-1">
+                        <h2 class="text-lg font-bold text-gray-800">打印预览</h2>
+                        <p id="preview-filename" class="text-xs text-gray-500 truncate mt-0.5"></p>
+                    </div>
+                    <button
+                        type="button"
+                        id="close-preview-button"
+                        aria-label="关闭预览"
+                        class="shrink-0 p-1.5 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 transition-colors cursor-pointer"
+                    >
+                        <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <div id="preview-stage" class="flex-1 min-h-[360px] bg-gray-100 rounded-lg p-4 flex items-center justify-center">
+                    <div id="preview-paper" class="border border-gray-300 shadow-md rounded-[2px]">
+                        <canvas id="preview-canvas" class="hidden absolute"></canvas>
+                        <img id="preview-image" alt="打印预览图" class="hidden absolute object-contain">
+                        <iframe id="preview-iframe" title="PDF 预览" class="hidden w-full h-full border-0"></iframe>
+                        <div id="preview-logical-line" class="hidden absolute inset-x-0 border-t border-dashed border-gray-300 pointer-events-none">
+                            <span id="preview-logical-label" class="absolute right-1 -top-4 text-[10px] text-gray-400 bg-white/80 px-1 rounded"></span>
+                        </div>
+                    </div>
+                    <p id="preview-fallback-msg" class="hidden text-sm text-gray-500 text-center px-4"></p>
+                </div>
+
+                <div id="preview-pagination" class="hidden flex items-center justify-center gap-3 text-xs text-gray-600">
+                    <button type="button" id="preview-prev-page" class="px-2.5 py-1 rounded border border-gray-300 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">上一页</button>
+                    <span id="preview-page-info">1 / 1</span>
+                    <button type="button" id="preview-next-page" class="px-2.5 py-1 rounded border border-gray-300 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">下一页</button>
+                </div>
+
+                <div id="preview-meta" class="text-xs text-gray-500 bg-gray-50 rounded-md px-3 py-2 space-y-1"></div>
+            </aside>
+        </div>
     </main>
 
 <script>
@@ -166,15 +234,64 @@
     const fileListContainer = document.getElementById('file-list-container');
     const fileList = document.getElementById('file-list');
     const fileCount = document.getElementById('file-count');
+    const clearListButton = document.getElementById('clear-list-button');
     const printButton = document.getElementById('print-button');
     const printerGroup = document.getElementById('printer-group');
     const printScalingGroup = document.getElementById('print-scaling-group');
     const statusMessage = document.getElementById('status-message');
 
+    const previewPanel = document.getElementById('preview-panel');
+    const previewFilename = document.getElementById('preview-filename');
+    const closePreviewButton = document.getElementById('close-preview-button');
+    const previewPaper = document.getElementById('preview-paper');
+    const previewCanvas = document.getElementById('preview-canvas');
+    const previewImage = document.getElementById('preview-image');
+    const previewIframe = document.getElementById('preview-iframe');
+    const previewLogicalLine = document.getElementById('preview-logical-line');
+    const previewLogicalLabel = document.getElementById('preview-logical-label');
+    const previewFallbackMsg = document.getElementById('preview-fallback-msg');
+    const previewPagination = document.getElementById('preview-pagination');
+    const previewPrevPage = document.getElementById('preview-prev-page');
+    const previewNextPage = document.getElementById('preview-next-page');
+    const previewPageInfo = document.getElementById('preview-page-info');
+    const previewMeta = document.getElementById('preview-meta');
+
+    const pdfjsLib = window.pdfjsLib || window['pdfjs-dist/build/pdf'] || null;
+    if (pdfjsLib) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    }
+
+    const PT_PER_MM = 72 / 25.4;
+    const PRINTER_PAPER = {
+        N41BT: {
+            label: 'N41BT',
+            physicalWidthMm: 100,
+            physicalHeightMm: 180,
+            logicalWidthMm: 100,
+            logicalHeightMm: 150
+        },
+        Deli_888D: {
+            label: 'Deli_888D',
+            physicalWidthMm: 100,
+            physicalHeightMm: 200,
+            logicalWidthMm: 100,
+            logicalHeightMm: 200
+        }
+    };
+
     // 文件列表：存储 { file, serverFilename, originalName, status }
     // status: 'pending' | 'uploading' | 'uploaded' | 'printing' | 'printed' | 'error'
     let files = [];
     let isUploading = false;
+
+    // 预览状态
+    let previewFileItem = null;
+    let previewPdfDoc = null;
+    let previewPdfFileRef = null;
+    let previewPageNum = 1;
+    let previewRenderToken = 0;
+    let currentRenderTask = null;
+    let previewObjectUrl = null;
 
     // --- 事件监听 ---
 
@@ -202,7 +319,7 @@
             handleFiles(Array.from(e.dataTransfer.files));
         }
     });
-    
+
     // 3. 粘贴上传
     window.addEventListener('paste', (e) => {
         if (e.clipboardData && e.clipboardData.files.length > 0) {
@@ -211,14 +328,133 @@
         }
     });
 
-    // 打印按钮点击事件
+    // 4. 打印与列表操作
     printButton.addEventListener('click', handlePrintAll);
+    clearListButton.addEventListener('click', clearList);
 
-    // --- 核心函数 ---
+    // 5. 开关切换时实时更新预览
+    printerGroup.addEventListener('change', () => {
+        if (previewFileItem) renderPreview();
+    });
+    printScalingGroup.addEventListener('change', () => {
+        if (previewFileItem) renderPreview();
+    });
+
+    // 6. 预览关闭与分页
+    closePreviewButton.addEventListener('click', closePreview);
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && previewFileItem) {
+            closePreview();
+        }
+    });
+    previewPrevPage.addEventListener('click', () => {
+        if (previewPageNum > 1) {
+            previewPageNum--;
+            renderPreview();
+        }
+    });
+    previewNextPage.addEventListener('click', () => {
+        if (previewPdfDoc && previewPageNum < previewPdfDoc.numPages) {
+            previewPageNum++;
+            renderPreview();
+        }
+    });
+
+    // --- 核心辅助函数 ---
+
+    function getSelectedPrinter() {
+        const selected = printerGroup.querySelector('input[name="printer"]:checked');
+        return selected ? selected.value : 'N41BT';
+    }
+
+    function getSelectedScaling() {
+        const selected = printScalingGroup.querySelector('input[name="printScaling"]:checked');
+        return selected ? selected.value : 'fit';
+    }
+
+    function isPrintable(fileItem) {
+        return Boolean(fileItem.serverFilename) && (
+            fileItem.status === 'uploaded' ||
+            fileItem.status === 'printed' ||
+            fileItem.status === 'error'
+        );
+    }
+
+    function isPreviewable(fileItem) {
+        return fileItem.status === 'uploaded' || fileItem.status === 'printed';
+    }
+
+    /**
+     * 计算源文件在目标打印纸张上的位置与缩放比例
+     */
+    function computePrintPlacement(srcW_pt, srcH_pt, paperCfg, scaling) {
+        const safeSrcW = Math.max(srcW_pt, 1);
+        const safeSrcH = Math.max(srcH_pt, 1);
+        const logicalW_pt = paperCfg.logicalWidthMm * PT_PER_MM;
+        const logicalH_pt = paperCfg.logicalHeightMm * PT_PER_MM;
+        const physicalW_pt = paperCfg.physicalWidthMm * PT_PER_MM;
+        const physicalH_pt = paperCfg.physicalHeightMm * PT_PER_MM;
+
+        const fitScale = Math.min(logicalW_pt / safeSrcW, logicalH_pt / safeSrcH);
+        const scale = scaling === 'auto-fit'
+            ? ((safeSrcW > logicalW_pt || safeSrcH > logicalH_pt) ? fitScale : 1)
+            : fitScale;
+
+        const drawW_pt = safeSrcW * scale;
+        const drawH_pt = safeSrcH * scale;
+        const offsetX_pt = (logicalW_pt - drawW_pt) / 2;
+        const offsetY_pt = (logicalH_pt - drawH_pt) / 2;
+
+        return {
+            scale,
+            leftPct: (offsetX_pt / physicalW_pt) * 100,
+            topPct: (offsetY_pt / physicalH_pt) * 100,
+            widthPct: (drawW_pt / physicalW_pt) * 100,
+            heightPct: (drawH_pt / physicalH_pt) * 100,
+            srcWidthMm: safeSrcW / PT_PER_MM,
+            srcHeightMm: safeSrcH / PT_PER_MM,
+            outWidthMm: drawW_pt / PT_PER_MM,
+            outHeightMm: drawH_pt / PT_PER_MM
+        };
+    }
+
+    function getFileKind(file) {
+        const name = (file.name || '').toLowerCase();
+        if (file.type === 'application/pdf' || name.endsWith('.pdf')) return 'pdf';
+        if ((file.type && file.type.startsWith('image/')) || /\.(png|jpe?g|webp|gif|bmp)$/.test(name)) return 'image';
+        return 'other';
+    }
+
+    function revokePreviewObjectUrl() {
+        if (previewObjectUrl) {
+            URL.revokeObjectURL(previewObjectUrl);
+            previewObjectUrl = null;
+        }
+    }
+
+    function cancelActiveRenderTask() {
+        if (currentRenderTask) {
+            try {
+                currentRenderTask.cancel();
+            } catch {}
+            currentRenderTask = null;
+        }
+    }
+
+    function destroyPreviewPdf() {
+        if (previewPdfDoc) {
+            try {
+                previewPdfDoc.destroy();
+            } catch {}
+            previewPdfDoc = null;
+        }
+        previewPdfFileRef = null;
+    }
+
+    // --- 上传与打印流程 ---
 
     // 处理多个文件
     function handleFiles(newFiles) {
-        // 添加文件到列表
         newFiles.forEach(file => {
             files.push({
                 file: file,
@@ -229,7 +465,6 @@
         });
 
         updateFileList();
-        // 自动开始上传
         uploadPendingFiles();
     }
 
@@ -254,8 +489,6 @@
 
     // 处理单个文件上传
     async function handleFileUpload(fileItem) {
-        setStatus(`正在上传: ${fileItem.originalName}...`, 'text-blue-600');
-
         const formData = new FormData();
         formData.append('file', fileItem.file);
 
@@ -271,7 +504,7 @@
                 fileItem.serverFilename = result.filename;
                 fileItem.status = 'uploaded';
                 updateFileList();
-                setStatus(`上传成功: ${fileItem.originalName}`, 'text-green-600');
+                setStatus('', '');
             } else {
                 throw new Error(result.message);
             }
@@ -283,32 +516,31 @@
         }
     }
 
-    // 按顺序打印所有文件
+    // 按顺序打印所有文件（包含已上传和已打印的文件）
     async function handlePrintAll() {
-        const uploadedFiles = files.filter(f => f.status === 'uploaded');
-        if (uploadedFiles.length === 0) {
+        const printableFiles = files.filter(isPrintable);
+        if (printableFiles.length === 0) {
             setStatus('没有可打印的文件', 'text-red-600');
             return;
         }
 
-        const selectedPrinter = printerGroup.querySelector('input[name="printer"]:checked');
-        const printer = selectedPrinter ? selectedPrinter.value : 'N41BT';
-        const selectedScaling = printScalingGroup.querySelector('input[name="printScaling"]:checked');
-        const printScaling = selectedScaling ? selectedScaling.value : 'fit';
+        const printer = getSelectedPrinter();
+        const printScaling = getSelectedScaling();
         printButton.disabled = true;
+        clearListButton.disabled = true;
         printerGroup.disabled = true;
         printScalingGroup.disabled = true;
-        setStatus(`准备使用 ${printer} 打印 ${uploadedFiles.length} 个文件...`, 'text-blue-600');
+        setStatus(`准备使用 ${printer} 打印 ${printableFiles.length} 个文件...`, 'text-blue-600');
 
         let successCount = 0;
         let failCount = 0;
 
         try {
-            for (let i = 0; i < uploadedFiles.length; i++) {
-                const fileItem = uploadedFiles[i];
+            for (let i = 0; i < printableFiles.length; i++) {
+                const fileItem = printableFiles[i];
                 fileItem.status = 'printing';
                 updateFileList();
-                setStatus(`正在打印 (${i + 1}/${uploadedFiles.length}): ${fileItem.originalName}...`, 'text-blue-600');
+                setStatus(`正在打印 (${i + 1}/${printableFiles.length}): ${fileItem.originalName}...`, 'text-blue-600');
 
                 try {
                     const response = await fetch('/print', {
@@ -320,7 +552,7 @@
                             printer
                         })
                     });
-                    
+
                     const result = await response.json();
 
                     if (result.success) {
@@ -338,7 +570,7 @@
                 }
 
                 // 在打印之间添加短暂延迟，避免打印机过载
-                if (i < uploadedFiles.length - 1) {
+                if (i < printableFiles.length - 1) {
                     await new Promise(resolve => setTimeout(resolve, 500));
                 }
             }
@@ -352,25 +584,40 @@
         } finally {
             printerGroup.disabled = false;
             printScalingGroup.disabled = false;
-            printButton.disabled = false;
+            updateFileList();
         }
     }
 
     // 删除文件
     function removeFile(index) {
-        files.splice(index, 1);
+        const [removed] = files.splice(index, 1);
+        if (removed && removed === previewFileItem) {
+            closePreview();
+        }
         updateFileList();
         if (files.length === 0) {
-            fileListContainer.classList.add('hidden');
             setStatus('', '');
         }
+    }
+
+    // 清空列表
+    function clearList() {
+        if (files.some(f => f.status === 'uploading' || f.status === 'printing')) {
+            return;
+        }
+        closePreview();
+        files = [];
+        updateFileList();
+        setStatus('', '');
     }
 
     // 更新文件列表显示
     function updateFileList() {
         if (files.length === 0) {
             fileListContainer.classList.add('hidden');
+            fileCount.textContent = '0';
             printButton.disabled = true;
+            clearListButton.disabled = true;
             return;
         }
 
@@ -379,64 +626,333 @@
 
         fileList.innerHTML = '';
         files.forEach((fileItem, index) => {
+            const isActivePreview = fileItem === previewFileItem;
+            const canPreview = isPreviewable(fileItem);
+
             const fileItemDiv = document.createElement('div');
-            fileItemDiv.className = 'flex items-center justify-between bg-white p-3 rounded border border-gray-200';
+            fileItemDiv.className = [
+                'flex items-center justify-between gap-2 bg-white p-3 rounded border transition-colors',
+                isActivePreview
+                    ? 'border-blue-500 bg-blue-50/50 ring-1 ring-blue-200'
+                    : canPreview
+                    ? 'border-gray-200 hover:border-blue-300'
+                    : 'border-gray-200'
+            ].join(' ');
 
             const statusColors = {
-                'pending': 'text-gray-500',
-                'uploading': 'text-blue-600',
-                'uploaded': 'text-green-600',
-                'printing': 'text-blue-600',
-                'printed': 'text-green-600',
-                'error': 'text-red-600'
+                pending: 'text-gray-500',
+                uploading: 'text-blue-600',
+                uploaded: 'text-green-600',
+                printing: 'text-blue-600',
+                printed: 'text-green-600',
+                error: 'text-red-600'
             };
 
             const statusTexts = {
-                'pending': '等待上传',
-                'uploading': '上传中...',
-                'uploaded': '已上传',
-                'printing': '打印中...',
-                'printed': '已打印',
-                'error': '错误'
+                pending: '等待上传',
+                uploading: '上传中...',
+                uploaded: '已上传',
+                printing: '打印中...',
+                printed: '已打印',
+                error: '错误'
             };
 
-            const statusIcon = fileItem.status === 'uploaded' || fileItem.status === 'printed' 
-                ? '✓' 
-                : fileItem.status === 'error' 
-                ? '✗' 
+            const statusIcon = fileItem.status === 'uploaded' || fileItem.status === 'printed'
+                ? '✓'
+                : fileItem.status === 'error'
+                ? '✗'
                 : fileItem.status === 'uploading' || fileItem.status === 'printing'
                 ? '⟳'
                 : '○';
 
-            fileItemDiv.innerHTML = `
-                <div class="flex items-center space-x-3 flex-1 min-w-0">
-                    <span class="text-sm font-medium ${statusColors[fileItem.status]}">${statusIcon}</span>
-                    <span class="text-sm text-gray-700 truncate flex-1" title="${fileItem.originalName}">${index + 1}. ${fileItem.originalName}</span>
-                    <span class="text-xs ${statusColors[fileItem.status]}">${statusTexts[fileItem.status]}</span>
-                </div>
-                ${fileItem.status !== 'uploading' && fileItem.status !== 'printing' ? `
-                    <button onclick="removeFile(${index})" class="ml-2 text-red-500 hover:text-red-700 text-sm font-medium">
-                        删除
-                    </button>
-                ` : ''}
-            `;
+            const previewBtn = document.createElement('button');
+            previewBtn.type = 'button';
+            previewBtn.className = [
+                'flex items-center space-x-3 flex-1 min-w-0 text-left rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600',
+                canPreview ? 'cursor-pointer' : 'cursor-default'
+            ].join(' ');
+
+            if (canPreview) {
+                previewBtn.title = '点击预览打印效果';
+                previewBtn.addEventListener('click', () => openPreview(fileItem));
+            } else {
+                previewBtn.disabled = true;
+            }
+
+            const iconSpan = document.createElement('span');
+            iconSpan.className = `text-sm font-medium shrink-0 ${statusColors[fileItem.status]}`;
+            iconSpan.textContent = statusIcon;
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'text-sm text-gray-700 truncate flex-1';
+            nameSpan.title = fileItem.originalName;
+            nameSpan.textContent = `${index + 1}. ${fileItem.originalName}`;
+
+            const statusSpan = document.createElement('span');
+            statusSpan.className = `text-xs shrink-0 ${statusColors[fileItem.status]}`;
+            statusSpan.textContent = statusTexts[fileItem.status];
+
+            previewBtn.append(iconSpan, nameSpan, statusSpan);
+            fileItemDiv.appendChild(previewBtn);
+
+            if (fileItem.status !== 'uploading' && fileItem.status !== 'printing') {
+                const deleteBtn = document.createElement('button');
+                deleteBtn.type = 'button';
+                deleteBtn.className = 'ml-1 text-red-500 hover:text-red-700 text-sm font-medium shrink-0 cursor-pointer';
+                deleteBtn.textContent = '删除';
+                deleteBtn.addEventListener('click', () => removeFile(index));
+                fileItemDiv.appendChild(deleteBtn);
+            }
 
             fileList.appendChild(fileItemDiv);
         });
 
-        // 更新打印按钮状态
-        const hasUploadedFiles = files.some(f => f.status === 'uploaded');
-        printButton.disabled = !hasUploadedFiles || files.some(f => f.status === 'printing');
+        const hasBusyFiles = files.some(f => f.status === 'uploading' || f.status === 'printing');
+        const isPrinting = files.some(f => f.status === 'printing');
+        const hasPrintableFiles = files.some(isPrintable);
+        clearListButton.disabled = hasBusyFiles;
+        printButton.disabled = !hasPrintableFiles || isPrinting;
+    }
+
+    // --- 实时预览逻辑 ---
+
+    function openPreview(fileItem) {
+        if (!isPreviewable(fileItem)) return;
+
+        if (previewPdfFileRef !== fileItem.file) {
+            destroyPreviewPdf();
+            previewPageNum = 1;
+        }
+
+        previewFileItem = fileItem;
+        previewFilename.textContent = fileItem.originalName;
+        previewPanel.classList.remove('hidden');
+        updateFileList();
+        renderPreview();
+    }
+
+    function closePreview() {
+        previewRenderToken++;
+        cancelActiveRenderTask();
+        destroyPreviewPdf();
+        revokePreviewObjectUrl();
+        previewFileItem = null;
+        previewPageNum = 1;
+        previewCanvas.classList.add('hidden');
+        previewImage.classList.add('hidden');
+        previewImage.removeAttribute('src');
+        previewIframe.classList.add('hidden');
+        previewIframe.removeAttribute('src');
+        previewLogicalLine.classList.add('hidden');
+        previewPagination.classList.add('hidden');
+        previewFallbackMsg.classList.add('hidden');
+        previewPanel.classList.add('hidden');
+        previewMeta.textContent = '';
+        updateFileList();
+    }
+
+    function sizePreviewPaper(paperCfg) {
+        const maxW = 240;
+        const maxH = 400;
+        const ratio = paperCfg.physicalWidthMm / paperCfg.physicalHeightMm;
+        let paperPxW = maxW;
+        let paperPxH = Math.round(paperPxW / ratio);
+        if (paperPxH > maxH) {
+            paperPxH = maxH;
+            paperPxW = Math.round(paperPxH * ratio);
+        }
+        previewPaper.style.width = `${paperPxW}px`;
+        previewPaper.style.height = `${paperPxH}px`;
+
+        if (paperCfg.logicalHeightMm < paperCfg.physicalHeightMm) {
+            previewLogicalLine.style.top = `${(paperCfg.logicalHeightMm / paperCfg.physicalHeightMm) * 100}%`;
+            previewLogicalLabel.textContent = `打印区边界 ${paperCfg.logicalHeightMm} mm`;
+            previewLogicalLine.classList.remove('hidden');
+        } else {
+            previewLogicalLine.classList.add('hidden');
+        }
+
+        return { paperPxW, paperPxH };
+    }
+
+    function setPreviewMetaLines(lines) {
+        previewMeta.innerHTML = '';
+        lines.forEach(line => {
+            const p = document.createElement('p');
+            p.textContent = line;
+            previewMeta.appendChild(p);
+        });
+    }
+
+    function buildPlacementMeta(paperCfg, scaling, srcW_pt, srcH_pt, placement, pageInfo) {
+        const paperDesc = paperCfg.logicalHeightMm < paperCfg.physicalHeightMm
+            ? `${paperCfg.physicalWidthMm}×${paperCfg.physicalHeightMm} mm（默认页 ${paperCfg.logicalWidthMm}×${paperCfg.logicalHeightMm} mm）`
+            : `${paperCfg.physicalWidthMm}×${paperCfg.physicalHeightMm} mm`;
+        const lines = [
+            `打印机: ${paperCfg.label} · 纸张 ${paperDesc}${pageInfo ? ` · 第 ${pageInfo}` : ''}`,
+            `源文件: ${placement.srcWidthMm.toFixed(1)}×${placement.srcHeightMm.toFixed(1)} mm (${Math.round(srcW_pt)}×${Math.round(srcH_pt)} pt)`,
+            `预计输出: ${placement.outWidthMm.toFixed(1)}×${placement.outHeightMm.toFixed(1)} mm（缩放 ${Math.round(placement.scale * 100)}%，模式 ${scaling}）`
+        ];
+        setPreviewMetaLines(lines);
+    }
+
+    function positionElementOnPaper(el, placement) {
+        el.style.left = `${placement.leftPct}%`;
+        el.style.top = `${placement.topPct}%`;
+        el.style.width = `${placement.widthPct}%`;
+        el.style.height = `${placement.heightPct}%`;
+    }
+
+    async function renderPreview() {
+        if (!previewFileItem) return;
+
+        const token = ++previewRenderToken;
+        cancelActiveRenderTask();
+
+        const printer = getSelectedPrinter();
+        const printScaling = getSelectedScaling();
+        const paperCfg = PRINTER_PAPER[printer] || PRINTER_PAPER.N41BT;
+        const kind = getFileKind(previewFileItem.file);
+
+        previewCanvas.classList.add('hidden');
+        previewImage.classList.add('hidden');
+        previewImage.removeAttribute('src');
+        previewIframe.classList.add('hidden');
+        previewPagination.classList.add('hidden');
+        previewFallbackMsg.classList.add('hidden');
+
+        if (kind === 'other') {
+            previewPaper.classList.add('hidden');
+            previewFallbackMsg.textContent = '该文件类型暂不支持排版预览，可直接打印。';
+            previewFallbackMsg.classList.remove('hidden');
+            setPreviewMetaLines([`打印机: ${paperCfg.label} · 模式 ${printScaling}`]);
+            return;
+        }
+
+        previewPaper.classList.remove('hidden');
+        const { paperPxW } = sizePreviewPaper(paperCfg);
+
+        if (kind === 'image') {
+            revokePreviewObjectUrl();
+            const url = URL.createObjectURL(previewFileItem.file);
+            previewObjectUrl = url;
+
+            setPreviewMetaLines(['正在加载图片预览...']);
+            const img = new Image();
+            img.onload = () => {
+                if (token !== previewRenderToken) return;
+                const srcW_pt = img.naturalWidth * 0.75;
+                const srcH_pt = img.naturalHeight * 0.75;
+                const placement = computePrintPlacement(srcW_pt, srcH_pt, paperCfg, printScaling);
+                previewImage.src = url;
+                positionElementOnPaper(previewImage, placement);
+                previewImage.classList.remove('hidden');
+                buildPlacementMeta(paperCfg, printScaling, srcW_pt, srcH_pt, placement);
+            };
+            img.onerror = () => {
+                if (token !== previewRenderToken) return;
+                previewPaper.classList.add('hidden');
+                previewFallbackMsg.textContent = '图片预览加载失败，但仍可直接打印。';
+                previewFallbackMsg.classList.remove('hidden');
+                setPreviewMetaLines([`打印机: ${paperCfg.label} · 模式 ${printScaling}`]);
+            };
+            img.src = url;
+            return;
+        }
+
+        // PDF 预览
+        if (!pdfjsLib) {
+            renderIframeFallback(paperCfg, printScaling);
+            return;
+        }
+
+        try {
+            if (previewPdfFileRef !== previewFileItem.file || !previewPdfDoc) {
+                setPreviewMetaLines(['正在解析 PDF 预览...']);
+                const data = await previewFileItem.file.arrayBuffer();
+                if (token !== previewRenderToken) return;
+
+                const loadingTask = pdfjsLib.getDocument({
+                    data,
+                    cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
+                    cMapPacked: true,
+                    standardFontDataUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/'
+                });
+                const loadedDoc = await loadingTask.promise;
+                if (token !== previewRenderToken) {
+                    try { loadedDoc.destroy(); } catch {}
+                    return;
+                }
+                destroyPreviewPdf();
+                previewPdfDoc = loadedDoc;
+                previewPdfFileRef = previewFileItem.file;
+                previewPageNum = 1;
+            }
+
+            if (previewPageNum > previewPdfDoc.numPages) {
+                previewPageNum = 1;
+            }
+
+            const page = await previewPdfDoc.getPage(previewPageNum);
+            if (token !== previewRenderToken) return;
+
+            const baseViewport = page.getViewport({ scale: 1 });
+            const srcW_pt = baseViewport.width;
+            const srcH_pt = baseViewport.height;
+            const placement = computePrintPlacement(srcW_pt, srcH_pt, paperCfg, printScaling);
+
+            const drawPxW = Math.max(1, (placement.widthPct / 100) * paperPxW);
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const renderScale = Math.max(0.5, (drawPxW * dpr) / baseViewport.width);
+            const renderViewport = page.getViewport({ scale: renderScale });
+
+            previewCanvas.width = Math.max(1, Math.round(renderViewport.width));
+            previewCanvas.height = Math.max(1, Math.round(renderViewport.height));
+            positionElementOnPaper(previewCanvas, placement);
+            previewCanvas.classList.remove('hidden');
+
+            const ctx = previewCanvas.getContext('2d');
+            currentRenderTask = page.render({ canvasContext: ctx, viewport: renderViewport });
+            await currentRenderTask.promise;
+            currentRenderTask = null;
+            if (token !== previewRenderToken) return;
+
+            if (previewPdfDoc.numPages > 1) {
+                previewPageInfo.textContent = `${previewPageNum} / ${previewPdfDoc.numPages}`;
+                previewPrevPage.disabled = previewPageNum <= 1;
+                previewNextPage.disabled = previewPageNum >= previewPdfDoc.numPages;
+                previewPagination.classList.remove('hidden');
+            }
+
+            const pageInfo = previewPdfDoc.numPages > 1 ? `${previewPageNum}/${previewPdfDoc.numPages} 页` : '';
+            buildPlacementMeta(paperCfg, printScaling, srcW_pt, srcH_pt, placement, pageInfo);
+        } catch (err) {
+            if (err && err.name === 'RenderingCancelledException') return;
+            if (token !== previewRenderToken) return;
+            console.warn('PDF.js 预览失败，回退浏览器内嵌预览:', err);
+            renderIframeFallback(paperCfg, printScaling);
+        }
+    }
+
+    function renderIframeFallback(paperCfg, printScaling) {
+        if (!previewFileItem) return;
+        revokePreviewObjectUrl();
+        const url = URL.createObjectURL(previewFileItem.file);
+        previewObjectUrl = url;
+        previewLogicalLine.classList.add('hidden');
+        previewIframe.src = url;
+        previewIframe.classList.remove('hidden');
+        setPreviewMetaLines([
+            `打印机: ${paperCfg.label} · 模式 ${printScaling}`,
+            '已回退为浏览器内置 PDF 预览（无法模拟缩放边界）'
+        ]);
     }
 
     // 设置状态信息的辅助函数
     function setStatus(message, colorClass) {
         statusMessage.textContent = message;
-        statusMessage.className = `text-center text-sm font-medium ${colorClass}`;
+        statusMessage.className = `text-center text-sm font-medium empty:hidden ${colorClass}`;
     }
-
-    // 将 removeFile 函数暴露到全局作用域，以便在 HTML 中调用
-    window.removeFile = removeFile;
 
 </script>
 
