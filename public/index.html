@@ -100,7 +100,19 @@
 </head>
 <body class="min-h-full bg-gray-50 flex flex-col p-4 sm:p-6">
 
-    <header class="w-full flex justify-end mb-4 sm:mb-0">
+    <header class="w-full flex flex-wrap items-center justify-between gap-2 mb-4 sm:mb-0">
+        <fieldset id="printer-group" class="scaling-toggle inline-flex items-center p-1 rounded-full bg-gray-200/80 border border-gray-300/80 shadow-sm">
+            <legend class="visually-hidden">选择打印机</legend>
+            <label class="scaling-option" title="汉印 N41BT">
+                <input type="radio" name="printer" value="N41BT" class="visually-hidden" checked>
+                <span>N41BT</span>
+            </label>
+            <label class="scaling-option" title="得力 DL-888D(NEW)">
+                <input type="radio" name="printer" value="Deli_888D" class="visually-hidden">
+                <span>Deli_888D</span>
+            </label>
+        </fieldset>
+
         <fieldset id="print-scaling-group" class="scaling-toggle inline-flex items-center p-1 rounded-full bg-gray-200/80 border border-gray-300/80 shadow-sm">
             <legend class="visually-hidden">打印缩放模式</legend>
             <label class="scaling-option" title="适应页面：等比缩放到铺满纸宽（小图会放大，大图会缩小）">
@@ -155,6 +167,7 @@
     const fileList = document.getElementById('file-list');
     const fileCount = document.getElementById('file-count');
     const printButton = document.getElementById('print-button');
+    const printerGroup = document.getElementById('printer-group');
     const printScalingGroup = document.getElementById('print-scaling-group');
     const statusMessage = document.getElementById('status-message');
 
@@ -278,11 +291,14 @@
             return;
         }
 
+        const selectedPrinter = printerGroup.querySelector('input[name="printer"]:checked');
+        const printer = selectedPrinter ? selectedPrinter.value : 'N41BT';
         const selectedScaling = printScalingGroup.querySelector('input[name="printScaling"]:checked');
         const printScaling = selectedScaling ? selectedScaling.value : 'fit';
         printButton.disabled = true;
+        printerGroup.disabled = true;
         printScalingGroup.disabled = true;
-        setStatus(`准备打印 ${uploadedFiles.length} 个文件...`, 'text-blue-600');
+        setStatus(`准备使用 ${printer} 打印 ${uploadedFiles.length} 个文件...`, 'text-blue-600');
 
         let successCount = 0;
         let failCount = 0;
@@ -300,7 +316,8 @@
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             filename: fileItem.serverFilename,
-                            printScaling
+                            printScaling,
+                            printer
                         })
                     });
                     
@@ -333,6 +350,7 @@
                 setStatus(`打印完成：成功 ${successCount} 个，失败 ${failCount} 个`, 'text-yellow-600');
             }
         } finally {
+            printerGroup.disabled = false;
             printScalingGroup.disabled = false;
             printButton.disabled = false;
         }

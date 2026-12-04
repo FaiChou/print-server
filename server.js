@@ -8,8 +8,9 @@ const os = require('os');
 const fs = require('fs');
 
 // --- 配置 ---
-// 重要：请将 'N41BT' 替换为你自己的打印机名称
-const PRINTER_NAME = 'N41BT';
+// 默认打印机与允许切换的打印机列表
+const DEFAULT_PRINTER = 'N41BT';
+const ALLOWED_PRINTERS = ['N41BT', 'Deli_888D'];
 const PORT = process.env.PORT || 3456; // 你可以修改为你想要的端口号
 
 const DEFAULT_PRINT_SCALING = 'fit';
@@ -18,6 +19,21 @@ const PRINT_SCALING_ARGS = {
   'auto-fit': ['-o', 'print-scaling=auto-fit'],
   none: [] // 保持原有行为：不传额外 -o 参数
 };
+
+/**
+ * 校验并解析打印机名称；未指定时回退默认打印机，不在允许列表则返回 null
+ */
+function resolvePrinterName(printer) {
+  const printerName = (printer === undefined || printer === null || printer === '')
+    ? DEFAULT_PRINTER
+    : printer;
+
+  if (!ALLOWED_PRINTERS.includes(printerName)) {
+    return null;
+  }
+
+  return printerName;
+}
 
 /**
  * 构建 lp 命令参数数组；若 printScaling 不在允许列表中则返回 null
@@ -84,15 +100,20 @@ app.post('/upload', upload.single('file'), (req, res) => {
  * API 端点：执行打印命令
  */
 app.post('/print', (req, res) => {
-  const { filename, printScaling } = req.body || {};
+  const { filename, printScaling, printer } = req.body || {};
 
   if (!filename) {
     return res.status(400).json({ success: false, message: '缺少要打印的文件名' });
   }
 
+  const printerName = resolvePrinterName(printer);
+  if (!printerName) {
+    return res.status(400).json({ success: false, message: '无效的打印机名称' });
+  }
+
   // 安全性：构建完整的文件路径，并确保它在 /tmp 目录内，防止路径遍历攻击
   const filePath = path.join(os.tmpdir(), path.basename(filename));
-  const lpArgs = buildLpArgs(PRINTER_NAME, filePath, printScaling);
+  const lpArgs = buildLpArgs(printerName, filePath, printScaling);
 
   if (!lpArgs) {
     return res.status(400).json({ success: false, message: '无效的打印缩放参数' });
@@ -128,4 +149,12 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, buildLpArgs, DEFAULT_PRINT_SCALING, PRINT_SCALING_ARGS };
+module.exports = {
+  app,
+  buildLpArgs,
+  resolvePrinterName,
+  DEFAULT_PRINTER,
+  ALLOWED_PRINTERS,
+  DEFAULT_PRINT_SCALING,
+  PRINT_SCALING_ARGS
+};
